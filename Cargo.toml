@@ -1,0 +1,15 @@
+[package]
+name = "suzuri-skk-tools"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Training, dictionary and benchmark tools for the suzuri-ime SKK engine"
+publish = false
+
+[dependencies]
+suzuri-skk = { path = "../suzuri-ime/crates/suzuri-skk" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,13 @@
+/target
+/artifacts
+/dicts/*.szdk
+/dicts/merged_*
+/dicts/english_*.tsv
+/bench/ajimee_skk
+.env
+.env.*
+**/*.szsk
+**/*.pt
+**/.venv
+**/__pycache__
+*.pyc
