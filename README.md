@@ -5,44 +5,41 @@
 ## 設計方針
 
 - **入力**: `左文脈 (left_context)`・`文書文脈 (global_context)`・`読み (reading)`・`送り情報 (okuri)`・`履歴 (history)`
-- **出力**: 外部 SKK 辞書（＋ユーザー辞書）から生成された候補の文脈最適ランキング（ハルシネーションゼロ）
+- **出力**: 外部 SKK 辞書（＋英語辞書・和英辞書・ユーザー辞書）から生成された候補の文脈最適ランキング（ハルシネーションゼロ）
 - **2つの操作モードを1エンジンで統一**:
-  1. **送りなし一括入力モード（`suzuri-ime` 既定）**: `とる` / `かわって` / `ないて` / `おしかつ` のように送りを含めた読み全体を入力し、送りあり活用展開＋送りなし語の全候補から文脈リランク
+  1. **送りなし一括入力モード（`suzuri-ime` 既定）**: `とる` / `かわって` / `とめちゃった` / `とめっちゃた` / `おしかつ` のように送りや口語語尾を含めた読み全体を入力し、送りあり活用展開＋口語・促音タイポ救済＋送りなし語の全候補から文脈リランク
   2. **厳密 SKK モード**: 送りあり（明示キー or `reading + okuri`）／送りなしをそのまま変換
-- **5層超低遅延アーキテクチャ（`SZSK0008`, ゼロアロケーション AVX2+FMA, 実測 p50 ~21–32 μs / p99 ~107–172 μs）**:
-  1. `SZDK0001` フラットバイナリ高速ロード SKK 辞書（181.7万エントリを ~74–300 ms で読み込み、`FastStrSet` ゼロアロケーション重複排除）
+- **5層超低遅延アーキテクチャ（`SZSK0009 v11`, ゼロアロケーション AVX2+FMA, 実測 p50 ~22–49 μs / p99 ≤ 0.173 ms）**:
+  1. `SZDK0001` フラットバイナリ高速ロード SKK 辞書（`merged_v9_games.szdk`: 181.7万エントリを ~90 ms で読み込み、`FastStrSet` ゼロアロケーション重複排除）＋ 50,295 語英語辞書 (`english_v1.tsv`) ＋ 41,793 読み和英辞書 (`ja_en_v1.tsv`)
   2. `SZNG0001` N-gram（Unigram・Bigram・結合語 `joined_uni`・`LeftTailCache`）
-  3. `SZCL0001` 長距離スキップ共起 PPMI（587.7万ペア: 一般コーパス 500万＋作品・ジャンル↔エンティティ 87.7万、近距離/遠距離分離）
+  3. `SZCL0001` 長距離スキップ共起 PPMI（`colloc_v5.szcl`: 588.0万ペア — 一般コーパス 500万＋作品/ジャンル/日英/ゲーム文脈↔エンティティ 88.0万）
   4. `SZSM0001` 事前学習日本語セマンティックベクトル表（`cl-nagoya/ruri-v3-310m` 26万語を PCA-64d INT8 圧縮、実測 `2.3 μs`）
-  5. `SZSK0008` FiLM-Gated 8-Slot ニューラルリランカー（`sbintuitions/sarashina2.2-3b` 3B 教師蒸留＋400 万件自然分布学習、実測 `10.4 μs`）＋履歴融合（MRU・文書再出・取り消し可能な文脈付き訂正記憶）
+  5. `SZSK0009` 日英・口語・ゲーム統一 FiLM-Gated 8-Slot ニューラルリランカー（52次元 Fusion・`sbintuitions/sarashina2.2-3b` 3B 教師蒸留＋400万件日本語＋日英衝突＋ゲーム/口語共同学習）＋履歴融合（MRU・文書再出・取り消し可能な文脈付き訂正記憶）
 
-## ベンチマーク実測（`SZSK0008 v9` + Ruri-v3, 1-thread CPU, Pure-Rust AVX2+FMA）
+## ベンチマーク実測（`SZSK0009 v11` + `merged_v9_games.szdk` + `colloc_v5.szcl`, 1-thread CPU, AVX2+FMA）
 
-AJIMEE 全スプリット（公開版: [code-onigiri/AJIMEE-SKK](https://github.com/code-onigiri/AJIMEE-SKK)）は学習・共起集計から除外しています。
+AJIMEE 全スプリット（公開版: [code-onigiri/AJIMEE-SKK](https://github.com/code-onigiri/AJIMEE-SKK)）および全評価セットは学習・共起集計から除外しています。
 
-### 1. 一般日本語・文脈変換（`merged_v7.utf8.skk`, 50.5万エントリ）
+| ベンチマーク | 問数 | Oracle | **Top-1** (in-Oracle) | **Top-3** | p50 | **p99** |
+|---|---:|---:|---:|---:|---:|---:|
+| **AJIMEE-SKK Test（公式最終テスト）** | 748 | 99.73% | **90.37%** (90.62%) | **98.53%** | 46.6 μs | **0.173 ms** |
+| **AJIMEE-SKK Dev** | 1,652 | 99.27% | **88.56%** (89.21%) | **98.18%** | 31.5 μs | **0.125 ms** |
+| **AJIMEE-SKK Legacy v1** | 1,172 | 99.40% | **88.05%** (88.58%) | **97.70%** | 31.3 μs | **0.133 ms** |
+| **Modern Proper v1（最新語・固有名詞）** | 60 | 100.00% | **95.00%** (95.00%) | **100.00%** | 21.7 μs | **0.040 ms** |
+| **Broad Subculture v1（ボカロ・難読キャラ等）** | 100 | 99.00% | **98.00%** (98.99%) | **99.00%** | 23.7 μs | **0.059 ms** |
+| **Games & Colloquial v1（ゲーム・口語・促音タイポ）** | 126 | 100.00% | **98.41%** (98.41%) | **99.21%** | 31.7 μs | **0.132 ms** |
+| **Bilingual Collision v1（日英衝突＋1-Editタイポ）** | 170 | — | **95.29%** | **98.82%** | 49.4 μs | **0.155 ms** |
 
-| ベンチマーク | モード | Oracle | Top-1 (in-Oracle) | Top-3 | MRR | p50 / **p99** |
-|---|---|---:|---:|---:|---:|---:|
-| **AJIMEE-SKK legacy_v1** (1,172問) | 厳密 SKK | 99.40% | **89.85%** (90.39%) | **97.70%** | 0.9384 | 21.8 μs / **118.1 μs (0.118 ms)** |
-| **AJIMEE-SKK dev** (1,652問) | 厳密 SKK | 99.33% | **89.10%** (89.70%) | **98.31%** | 0.9358 | 21.5 μs / **107.1 μs (0.107 ms)** |
-| **AJIMEE-SKK dev** (1,652問) | 送りなし一括 | 99.27% | **88.56%** (89.21%) | **98.18%** | 0.9324 | 29.7 μs / **130.7 μs (0.131 ms)** |
-| **core_v1** (150問) | 送りなし一括 | 99.33% | **94.00%** (94.63%) | **99.33%** | 0.9633 | 27.1 μs / **90.0 μs (0.090 ms)** |
-| **hard_context_v1** (16問) | 送りなし一括 | 100.00% | **93.75%** (93.75%) | **93.75%** | 0.9500 | 50.9 μs / **104.5 μs (0.105 ms)** |
-| **hydrogen_clean_v1** (9,981問) | 送りなし一括 | 97.92% | **91.38%** (93.33%) | **96.11%** | 0.9385 | 27.6 μs / **123.2 μs (0.123 ms)** |
+- `Games & Colloquial v1` 内訳: 口語動詞 **100.00%** (27/27)・促音タイポ **100.00%** (4/4)・慣用読み **100.00%** (6/6)・ゲーム文脈 **97.75%** (87/89)
+- `Bilingual Collision v1` 内訳: 崩れローマ字英語 **100.00%** (20/20)・1-Edit タイポ補正 **100.00%** (15/15)・日英衝突(英語勝) **95.71%** (67/70)・日英衝突(日本語勝) **92.31%** (60/65)
 
-### 2. 現代語・ボカロ・難読キャラ・広域サブカル拡張辞書（`dicts/merged_v8_modern.szdk`, 1,817,227 エントリ + `artifacts/colloc_v3.szcl`, 587.7万共起ペア）
+## 主な辞書・データ構築・学習スクリプト
 
-2026年12月版 `SKK-JISYO.jawiki` ＋ 日本語 Wikipedia 全 224.9 万ページ Super-Parser v2（見出し・wikitable・本文 `{{Ruby}}` 当て字・リード＋作品↔エンティティ共起 40万組）＋ Wikidata `P1814`（声優・作品・キャラ 8,344件＋共起 9,189組）＋ 現代語/AI/IT・ボカロ/SynthV/VOICEVOX・広域サブカル厳選辞書を、既存一般語の順位を完全保護するフィルタガード付きで統合しました。
-
-| ベンチマーク | 構成 | Oracle | Top-1 (in-Oracle) | Top-3 | p50 / **p99** |
-|---|---|---:|---:|---:|---:|
-| **broad_subculture_v1** (100問: 10ジャンル＋文脈曖昧性) | 拡張前 (`v7` + `colloc_v2`) | 8.00% | 4.00% | 8.00% | — |
-| **broad_subculture_v1** (100問: 10ジャンル＋文脈曖昧性) | **拡張後 (`v8.szdk` + `colloc_v3`)** | **99.00%** | **97.00%** (97.98%) | **99.00%** | 26.2 μs / **81.5 μs (0.082 ms)** |
-| **modern_proper_v1** (60問: 現代語・AI・キャラ・VTuber) | 拡張前 (`v7` + `colloc_v2`) | 28.33% | 21.67% | 28.33% | 26.4 μs / 48.5 μs |
-| **modern_proper_v1** (60問: 現代語・AI・キャラ・VTuber) | **拡張後 (`v8.szdk` + `colloc_v3`)** | **100.00%** | **98.33%** (98.33%) | **100.00%** | 22.6 μs / **31.6 μs (0.032 ms)** |
-| **AJIMEE-SKK dev** (厳密 SKK, 回帰確認) | **拡張後 (`v8.szdk` + `colloc_v3`)** | 99.33% | **89.10%** (89.70%) | **98.18%** | 32.2 μs / **164.9 μs (0.165 ms)** |
-| **AJIMEE-SKK legacy_v1** (厳密 SKK, 回帰確認) | **拡張後 (`v8.szdk` + `colloc_v3`)** | 99.40% | **90.02%** (90.56%) | **97.70%** | 35.5 μs / **172.4 μs (0.172 ms)** |
+- `scripts/build_merged_dict_v9_games.py` — 基本 SKK 辞書＋現代語・ボカロ・サブカル・ゲーム (`SKK-JISYO.suzuri-games.utf8`)・jawiki・Wikidata・キャラ辞書を既存一般語順位を保護しつつ統合
+- `scripts/build_games_dict_and_colloc.py` — ゲーム用語辞書・ゲーム文脈共起・`bench/games_colloquial_v1.jsonl`・`v11` 学習/検証データを生成
+- `scripts/build_ja_en_lexicon.py` — JMdict (`JMdict_e.gz`, CC BY-SA 4.0)＋厳選現代語からカタカナ外来語 (Layer K)＋意味和英 (Layer M) 辞書 `dicts/ja_en_v1.tsv` を構築
+- `scripts/build_english_lexicon.py` — 50,295 語頻度付き英語辞書＋535 語正規技術表記 `dicts/english_v1.tsv` を構築
+- `train/modal_train_v11.py` — Modal A100-40GB による `SZSK0009 v11` 共同学習・INT8 エクスポート
 
 ## クイックスタート
 
@@ -53,24 +50,37 @@ cd suzuri-skk
 cargo check --locked --examples
 cargo test --manifest-path ../suzuri-ime/Cargo.toml -p suzuri-skk
 
-# 評価データは別途取得。辞書・モデルは suzuri-ime の Releases から取得し、
+# 評価データは別途取得。辞書・モデルは suzuri-ime の Releases (v1.1.0) から取得し、
 # 展開した各ファイルを下記の --dict 等で指定する。
 git clone https://github.com/code-onigiri/AJIMEE-SKK.git ../AJIMEE-SKK
 ln -s ../../AJIMEE-SKK/data bench/ajimee_skk
 
+# 日本語 / ゲーム・口語ベンチマーク実行
+RUSTFLAGS="-C target-cpu=native" cargo run --release --example bench_skk -- \
+  --dict dicts/merged_v9_games.szdk \
+  --freq artifacts/ngram_v7.szng \
+  --colloc artifacts/colloc_v5.szcl \
+  --sem artifacts/sem_ruri_v1.szsm \
+  --model artifacts/skk_reranker_v11.szsk \
+  --data bench/ajimee_skk/ajimee_skk_test.jsonl
+
+# 日英衝突ベンチマーク実行
+RUSTFLAGS="-C target-cpu=native" cargo run --release --example bench_bilingual -- \
+  --dict dicts/merged_v9_games.szdk \
+  --freq artifacts/ngram_v7.szng \
+  --colloc artifacts/colloc_v5.szcl \
+  --sem artifacts/sem_ruri_v1.szsm \
+  --english dicts/english_v1.tsv \
+  --model artifacts/skk_reranker_v11.szsk \
+  --data bench/bilingual_collision_v1.jsonl
+
 # WebUI プレイグラウンド起動 (http://127.0.0.1:8765/)
 RUSTFLAGS="-C target-cpu=native" cargo run --release --example webui -- --port 8765 \
-  --freq artifacts/ngram_v7.szng --colloc artifacts/colloc_v4.szcl \
-  --model artifacts/skk_reranker_v10.szsk
-
-# ベンチマーク実行
-RUSTFLAGS="-C target-cpu=native" cargo run --release --example bench_skk -- \
-  --dict dicts/merged_v8_modern.szdk \
+  --dict dicts/merged_v9_games.szdk \
   --freq artifacts/ngram_v7.szng \
-  --colloc artifacts/colloc_v4.szcl \
+  --colloc artifacts/colloc_v5.szcl \
   --sem artifacts/sem_ruri_v1.szsm \
-  --model artifacts/skk_reranker_v10.szsk \
-  --data bench/ajimee_skk/ajimee_skk_dev.jsonl --strict-skk
+  --model artifacts/skk_reranker_v11.szsk
 ```
 
 詳細は [DESIGN.md](./DESIGN.md) および [DESIGN_V6.md](./DESIGN_V6.md) を参照してください。

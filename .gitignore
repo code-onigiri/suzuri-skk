@@ -3,6 +3,7 @@
 /dicts/*.szdk
 /dicts/merged_*
 /dicts/english_*.tsv
+/dicts/ja_en_*.tsv
 /bench/ajimee_skk
 .env
 .env.*

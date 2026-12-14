@@ -19,7 +19,6 @@ use suzuri_skk::model::{is_canonical_or_mixed_case, left_has_ascii_cue, left_has
 use suzuri_skk::sem::{SemScore, SemTable};
 
 const MAGIC_SZTR7: &[u8; 8] = b"SZTR0007";
-const NUM_Q_BAGS: usize = NUM_CTX_SLOTS + 1;
 const META_DIM: usize = 40; // 34 (SZSK0008) + 6 (bilingual)
 
 fn extract_json_str(line: &str, key: &str) -> Option<String> {
