@@ -10,7 +10,7 @@
   1. **送りなし一括入力モード（`suzuri-ime` 既定）**: `とる` / `かわって` / `とめちゃった` / `とめっちゃた` / `おしかつ` のように送りや口語語尾を含めた読み全体を入力し、送りあり活用展開＋口語・促音タイポ救済＋送りなし語の全候補から文脈リランク
   2. **厳密 SKK モード**: 送りあり（明示キー or `reading + okuri`）／送りなしをそのまま変換
 - **5層超低遅延アーキテクチャ（`SZSK0009 v11`, ゼロアロケーション AVX2+FMA, 実測 p50 ~22–49 μs / p99 ≤ 0.173 ms）**:
-  1. `SZDK0001` フラットバイナリ高速ロード SKK 辞書（`merged_v9_games.szdk`: 181.7万エントリを ~90 ms で読み込み、`FastStrSet` ゼロアロケーション重複排除）＋ 50,295 語英語辞書 (`english_v1.tsv`) ＋ 41,793 読み和英辞書 (`ja_en_v1.tsv`)
+  1. `SZDK0001` フラットバイナリ高速ロード SKK 辞書（`merged_v9_games.szdk`: 181.7万エントリを ~90 ms で読み込み、`FastStrSet` ゼロアロケーション重複排除）＋ 50,295 語英語辞書 (`english_v1.tsv`) ＋ 41,793 読み和英辞書 (`ja_en_v1.tsv`) ＋ 7,674 キー絵文字・顔文字辞書 (`emoji_v1.tsv`)
   2. `SZNG0001` N-gram（Unigram・Bigram・結合語 `joined_uni`・`LeftTailCache`）
   3. `SZCL0001` 長距離スキップ共起 PPMI（`colloc_v5.szcl`: 588.0万ペア — 一般コーパス 500万＋作品/ジャンル/日英/ゲーム文脈↔エンティティ 88.0万）
   4. `SZSM0001` 事前学習日本語セマンティックベクトル表（`cl-nagoya/ruri-v3-310m` 26万語を PCA-64d INT8 圧縮、実測 `2.3 μs`）
@@ -38,6 +38,7 @@ AJIMEE 全スプリット（公開版: [code-onigiri/AJIMEE-SKK](https://github.
 - `scripts/build_merged_dict_v9_games.py` — 基本 SKK 辞書＋現代語・ボカロ・サブカル・ゲーム (`SKK-JISYO.suzuri-games.utf8`)・jawiki・Wikidata・キャラ辞書を既存一般語順位を保護しつつ統合
 - `scripts/build_games_dict_and_colloc.py` — ゲーム用語辞書・ゲーム文脈共起・`bench/games_colloquial_v1.jsonl`・`v11` 学習/検証データを生成
 - `scripts/build_ja_en_lexicon.py` — JMdict (`JMdict_e.gz`, CC BY-SA 4.0)＋厳選現代語からカタカナ外来語 (Layer K)＋意味和英 (Layer M) 辞書 `dicts/ja_en_v1.tsv` を構築
+- `scripts/build_emoji_lexicon.py` — Unicode CLDR 日本語/英語アノテーション (`Unicode-3.0`)＋厳選顔文字から絵文字・顔文字辞書 `dicts/emoji_v1.tsv` (7,674 キー) を構築
 - `scripts/build_english_lexicon.py` — 50,295 語頻度付き英語辞書＋535 語正規技術表記 `dicts/english_v1.tsv` を構築
 - `train/modal_train_v11.py` — Modal A100-40GB による `SZSK0009 v11` 共同学習・INT8 エクスポート
 

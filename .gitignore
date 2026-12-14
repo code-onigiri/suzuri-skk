@@ -4,6 +4,7 @@
 /dicts/merged_*
 /dicts/english_*.tsv
 /dicts/ja_en_*.tsv
+/dicts/emoji_*.tsv
 /bench/ajimee_skk
 .env
 .env.*
