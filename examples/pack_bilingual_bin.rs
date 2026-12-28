@@ -11,7 +11,8 @@ use suzuri_skk::colloc::{CollocScore, CollocTable};
 use suzuri_skk::dict::{Candidate, CandidateKind, CandidateSource, SkkDict};
 use suzuri_skk::english::EnglishLexicon;
 use suzuri_skk::features::{
-    KanjiReuseCache, NUM_CTX_SLOTS, extract_candidate_features_stack, extract_query_features_stack,
+    KanjiReuseCache, LeftMorphFeatures, NUM_CTX_SLOTS, extract_candidate_features_stack,
+    extract_query_features_stack,
     is_hiragana_only, is_kanji_only, is_katakana_only, is_symbol_only,
 };
 use suzuri_skk::freq::{FreqTable, LeftTailCache};
@@ -19,6 +20,7 @@ use suzuri_skk::model::{is_canonical_or_mixed_case, left_has_ascii_cue, left_has
 use suzuri_skk::sem::{SemScore, SemTable};
 
 const MAGIC_SZTR7: &[u8; 8] = b"SZTR0007";
+const MAGIC_SZTR8: &[u8; 8] = b"SZTR0008";
 const META_DIM: usize = 40; // 34 (SZSK0008) + 6 (bilingual)
 
 fn extract_json_str(line: &str, key: &str) -> Option<String> {
@@ -82,6 +84,7 @@ fn main() {
     let ctx_buckets: usize = 262_144;
     let cand_buckets: usize = 262_144;
     let max_train_cands: usize = 24;
+    let mut rich_left_context = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -93,6 +96,7 @@ fn main() {
             "--english" => { i += 1; if let Some(v) = args.get(i) { english_path = PathBuf::from(v); } }
             "--in" => { i += 1; if let Some(v) = args.get(i) { in_path = PathBuf::from(v); } }
             "--out" => { i += 1; if let Some(v) = args.get(i) { out_path = PathBuf::from(v); } }
+            "--v10" => { rich_left_context = true; }
             _ => {}
         }
         i += 1;
@@ -179,6 +183,7 @@ fn main() {
         let k = cands.len();
 
         let qf = extract_query_features_stack(&left, &[], &reading, None, ctx_buckets);
+        let left_morph = rich_left_context.then(|| LeftMorphFeatures::new(&left));
         for z in 0..NUM_CTX_SLOTS {
             let len = qf.slot_lens[z];
             q_bag_lens_all.push(len as u16);
@@ -292,6 +297,9 @@ fn main() {
                 en_f5,
             ];
             c_meta_all.extend_from_slice(&meta);
+            if let Some(left_morph) = &left_morph {
+                c_meta_all.extend_from_slice(&left_morph.candidate_features(c));
+            }
         }
 
         cand_counts_all.push(k as u8);
@@ -306,7 +314,7 @@ fn main() {
 
     let out_f = File::create(&out_path).expect("create out sztr");
     let mut w = BufWriter::with_capacity(1 << 20, out_f);
-    w.write_all(MAGIC_SZTR7).unwrap();
+    w.write_all(if rich_left_context { MAGIC_SZTR8 } else { MAGIC_SZTR7 }).unwrap();
     w.write_all(&num_ex.to_le_bytes()).unwrap();
     w.write_all(&(ctx_buckets as u32).to_le_bytes()).unwrap();
     w.write_all(&(cand_buckets as u32).to_le_bytes()).unwrap();
