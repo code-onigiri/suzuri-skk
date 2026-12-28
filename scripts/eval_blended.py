@@ -77,8 +77,8 @@ def ajimee(args: list, path: Path) -> dict:
                 by_domain.setdefault(json.loads(line)["domain"], []).append(line)
     domains = {}
     with tempfile.TemporaryDirectory() as tmp:
-        for name, lines in sorted(by_domain.items()):
-            split = Path(tmp) / f"{name}.jsonl"
+        for i, (name, lines) in enumerate(sorted(by_domain.items())):
+            split = Path(tmp) / f"domain_{i}.jsonl"
             split.write_text("".join(lines), encoding="utf-8")
             hits, n = bench_skk(args, split)
             if n != len(lines):
