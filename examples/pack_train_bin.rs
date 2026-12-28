@@ -394,9 +394,19 @@ fn main() {
         i += 1;
     }
 
+    let model = model_path.map(|p| Arc::new(NeuralReranker::load(&p).expect("load model")));
     let default_buckets = if rich_left_context { 262_144 } else { 131_072 };
-    let ctx_buckets = ctx_buckets.unwrap_or(default_buckets);
-    let cand_buckets = cand_buckets.unwrap_or(default_buckets);
+    let ctx_buckets = ctx_buckets
+        .unwrap_or_else(|| model.as_ref().map_or(default_buckets, |m| m.ctx_buckets));
+    let cand_buckets = cand_buckets
+        .unwrap_or_else(|| model.as_ref().map_or(default_buckets, |m| m.cand_buckets));
+    if let Some(m) = &model {
+        assert_eq!(
+            (ctx_buckets, cand_buckets),
+            (m.ctx_buckets, m.cand_buckets),
+            "--ctx-buckets/--cand-buckets must match --model"
+        );
+    }
     let t0 = Instant::now();
     let mut dict = SkkDict::load_auto(&dict_path.expect("--dict required")).expect("load dict");
     if let Some(ref ep) = extra_dict_path {
@@ -414,7 +424,6 @@ fn main() {
         println!("Loaded sem ({n} terms, dim={})", dict.sem.dim());
     }
     let dict = Arc::new(dict);
-    let model = model_path.map(|p| Arc::new(NeuralReranker::load(&p).expect("load model")));
 
     let fin = File::open(in_path.expect("--in required")).expect("open in");
     let lines: Vec<String> = BufReader::new(fin)
