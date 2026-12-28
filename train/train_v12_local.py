@@ -184,8 +184,9 @@ class Reranker(nn.Module):
 @torch.no_grad()
 def warm_start(path):
     reader = BinaryReader(path)
-    if reader.data[:8] != b"SZSK0009":
-        raise ValueError(f"Expected a shipped SZSK0009 warm start: {path}")
+    magic = reader.data[:8]
+    if magic not in (b"SZSK0009", b"SZSK0010"):
+        raise ValueError(f"Expected a SZSK0009 or SZSK0010 warm start: {path}")
     dims = tuple(map(int, reader.take("<u4", 7)))
     ctx_b, cand_b, d_ctx, _, d_sem, d_syn, _ = dims
     if any(d < 1 for d in dims):
@@ -203,7 +204,18 @@ def warm_start(path):
     # Stable inverse of softplus: x + log(1 - exp(-x)).
     model.ctx_sal_raw.copy_(torch.from_numpy(sal + np.log(-np.expm1(-sal))))
     weights = dict(model.named_parameters())
-    for name in (*DENSE_WEIGHTS, "f_skip", "f_fc1.weight", "f_fc1.bias", "f_fc2.weight", "f_fc2.bias"):
+    for name in DENSE_WEIGHTS:
+        param = weights[name]
+        param.copy_(torch.from_numpy(reader.take("<f4", *param.shape).copy()))
+    width = FUSION_IN_DIM if magic == b"SZSK0010" else LEGACY_FUSION_IN_DIM
+    skip = torch.from_numpy(reader.take("<f4", width).copy())
+    first = torch.from_numpy(reader.take("<f4", dims[-1], width).copy())
+    model.f_skip.copy_(skip[:LEGACY_FUSION_IN_DIM])
+    model.f_fc1.weight.copy_(first[:, :LEGACY_FUSION_IN_DIM])
+    if magic == b"SZSK0010":
+        model.new_skip.copy_(skip[LEGACY_FUSION_IN_DIM:])
+        model.new_w1.copy_(first[:, LEGACY_FUSION_IN_DIM:])
+    for name in ("f_fc1.bias", "f_fc2.weight", "f_fc2.bias"):
         param = weights[name]
         param.copy_(torch.from_numpy(reader.take("<f4", *param.shape).copy()))
     reader.finish()
