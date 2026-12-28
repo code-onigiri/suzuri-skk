@@ -5,6 +5,11 @@
 //! - `--teacher-out <jsonl>` 指定時、特に難しい上位例（統計誤答またはマージン小）を
 //!   Modal 日本語 LLM 教師蒸留用のコンパクト JSONL（`ex_idx, left, cands`）として同時出力する。
 //! - `--teacher-all` は曖昧さによる選別を行わず、`--max-teacher` 件まで出力する。
+//! - `--runtime-funnel`: keep exactly the candidates `SuzuriSkkEngine` sends to the reranker
+//!   (statistical Top-`max-train-cands`, no document-repeat feature); rows whose answer
+//!   falls outside them are dropped.
+//! - `--model <szsk> --scores-out <bin>`: also write the Rust reranker's score (f32 LE) of
+//!   every packed candidate.
 
 use std::env;
 use std::fs::File;
@@ -22,6 +27,7 @@ use suzuri_skk::features::{
     is_hiragana_only, is_kanji_only, is_katakana_only, is_symbol_only,
 };
 use suzuri_skk::freq::LeftTailCache;
+use suzuri_skk::model::NeuralReranker;
 use suzuri_skk::sem::SemScore;
 use suzuri_skk::SkkDict;
 
@@ -42,6 +48,7 @@ struct PackedExample {
     c_meta: Vec<f32>,
     /// LLM 教師蒸留対象フラグ＋元テキスト（必要な例のみ保持して省メモリ化）
     teacher_payload: Option<(String, Vec<String>)>,
+    scores: Vec<f32>,
 }
 
 #[derive(Clone, Copy)]
@@ -78,6 +85,8 @@ fn pack_one(
     rich_left_context: bool,
     teacher: TeacherSelection,
     seed: usize,
+    runtime_funnel: bool,
+    model: Option<&NeuralReranker>,
 ) -> Option<PackedExample> {
     let mut cands = dict.generate_candidates(reading, okuri, allow_implicit, max_dict_cands);
     if cands.len() < 2 {
@@ -128,8 +137,14 @@ fn pack_one(
         }
     }
 
-    // 推論ファネル (Top-24) と整合するよう、正解 + 上位 18 + 下位テイル負例最大 6 件を保持
-    if cands.len() > max_train_cands {
+    if runtime_funnel {
+        cands = base_scores
+            .iter()
+            .take(max_train_cands)
+            .map(|&(idx, _)| cands[idx].clone())
+            .collect();
+    } else if cands.len() > max_train_cands {
+        // 推論ファネル (Top-24) と整合するよう、正解 + 上位 18 + 下位テイル負例最大 6 件を保持
         let head_limit = max_train_cands.saturating_sub(6).max(1);
         let mut keep_indices: Vec<usize> = Vec::with_capacity(max_train_cands);
         keep_indices.push(gold_pos);
@@ -225,7 +240,8 @@ fn pack_one(
         c_ids.extend_from_slice(&cid_buf[..clen]);
 
         let surf_len = (c.surface.chars().count().min(12) as f32) / 12.0;
-        let doc_rep = if c.surface.chars().count() >= 2
+        let doc_rep = if !runtime_funnel
+            && c.surface.chars().count() >= 2
             && (left.contains(&c.surface) || (!gctx.is_empty() && gctx.contains(&c.surface)))
         {
             0.85
@@ -277,6 +293,10 @@ fn pack_one(
         }
     }
 
+    let scores = model.map_or_else(Vec::new, |m| {
+        m.score_candidates(left, &g_slice, reading, okuri, &cands, &stats, &collocs, &sems, &[])
+    });
+
     // LLM 教師蒸留用: 入力側の曖昧さ（gold を見ない！）のみで選別 → 事前確率バイアスゼロ！
     let teacher_payload = if teacher.includes(left, k, margin) {
         let ctx_text = if gctx.is_empty() {
@@ -315,6 +335,7 @@ fn pack_one(
         c_ids,
         c_meta,
         teacher_payload,
+        scores,
     })
 }
 
@@ -355,6 +376,9 @@ fn main() {
     let mut max_train_cands: usize = 24;
     let mut max_examples: usize = 2_600_000;
     let mut hard_mine = false;
+    let mut runtime_funnel = false;
+    let mut model_path: Option<PathBuf> = None;
+    let mut scores_out_path: Option<PathBuf> = None;
     let mut rich_left_context = false;
     let mut threads: usize = 10;
 
@@ -376,6 +400,9 @@ fn main() {
             "--max-train-cands" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_train_cands = v; } }
             "--max-examples" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_examples = v; } }
             "--hard-mine" => { hard_mine = true; }
+            "--runtime-funnel" => { runtime_funnel = true; }
+            "--model" => { i += 1; model_path = args.get(i).map(PathBuf::from); }
+            "--scores-out" => { i += 1; scores_out_path = args.get(i).map(PathBuf::from); }
             "--v10" => { rich_left_context = true; }
             "--threads" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { threads = v; } }
             _ => {}
@@ -383,9 +410,19 @@ fn main() {
         i += 1;
     }
 
+    let model = model_path.map(|p| Arc::new(NeuralReranker::load(&p).expect("load model")));
     let default_buckets = if rich_left_context { 262_144 } else { 131_072 };
-    let ctx_buckets = ctx_buckets.unwrap_or(default_buckets);
-    let cand_buckets = cand_buckets.unwrap_or(default_buckets);
+    let ctx_buckets = ctx_buckets
+        .unwrap_or_else(|| model.as_ref().map_or(default_buckets, |m| m.ctx_buckets));
+    let cand_buckets = cand_buckets
+        .unwrap_or_else(|| model.as_ref().map_or(default_buckets, |m| m.cand_buckets));
+    if let Some(m) = &model {
+        assert_eq!(
+            (ctx_buckets, cand_buckets),
+            (m.ctx_buckets, m.cand_buckets),
+            "--ctx-buckets/--cand-buckets must match --model"
+        );
+    }
     let t0 = Instant::now();
     let mut dict = SkkDict::load_auto(&dict_path.expect("--dict required")).expect("load dict");
     if let Some(ref ep) = extra_dict_path {
@@ -423,6 +460,7 @@ fn main() {
         let mut handles = Vec::new();
         for (cidx, chunk) in lines.chunks(chunk_size).enumerate() {
             let dict_ref = Arc::clone(&dict);
+            let model = model.clone();
             handles.push(s.spawn(move || {
                 let mut local = Vec::with_capacity(chunk.len() / 2);
                 for (row_idx, line) in chunk.iter().enumerate() {
@@ -454,6 +492,8 @@ fn main() {
                             rich_left_context,
                             teacher,
                             seed,
+                            runtime_funnel,
+                            model.as_deref(),
                         ) {
                             local.push(ex);
                         }
@@ -476,11 +516,13 @@ fn main() {
                                 _ => TeacherSelection::None,
                             },
                             seed.wrapping_add(17),
+                            runtime_funnel,
+                            model.as_deref(),
                         ) {
                             local.push(ex);
                         }
                     } else {
-                        let allow_imp = row_idx % 2 == 0;
+                        let allow_imp = runtime_funnel || row_idx % 2 == 0;
                         if let Some(ex) = pack_one(
                             &dict_ref,
                             gctx,
@@ -497,6 +539,8 @@ fn main() {
                             rich_left_context,
                             teacher,
                             seed,
+                            runtime_funnel,
+                            model.as_deref(),
                         ) {
                             local.push(ex);
                         }
@@ -556,6 +600,14 @@ fn main() {
         total_cands as f64 / num_examples.max(1) as f64,
         t0.elapsed().as_secs_f64()
     );
+
+    if let Some(ref sp) = scores_out_path {
+        let mut sw = BufWriter::new(File::create(sp).expect("create scores out"));
+        for score in all_packed.iter().flat_map(|e| &e.scores) {
+            sw.write_all(&score.to_le_bytes()).unwrap();
+        }
+        sw.flush().unwrap();
+    }
 
     let out_path = out_path.expect("--out required");
     if let Some(parent) = out_path.parent() {

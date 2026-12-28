@@ -41,6 +41,9 @@ AJIMEE 全スプリット（公開版: [code-onigiri/AJIMEE-SKK](https://github.
 - `scripts/build_emoji_lexicon.py` — Unicode CLDR 日本語/英語アノテーション (`Unicode-3.0`)＋厳選顔文字から絵文字・顔文字辞書 `dicts/emoji_v1.tsv` (7,674 キー) を構築
 - `scripts/build_english_lexicon.py` — 50,295 語頻度付き英語辞書＋535 語正規技術表記 `dicts/english_v1.tsv` を構築
 - `train/modal_train_v11.py` — Modal A100-40GB による `SZSK0009 v11` 共同学習・INT8 エクスポート
+- `train/build_finetune_data.py` — Wikipedia・弱点ドメイン・replay の学習データを、AJIMEE-SKK と `bench/*.jsonl` との重複を除いて `.sztr` 化
+- `train/finetune_hard_negatives.py` — `.szsk` を初期値にした単一 GPU でのハードネガティブ追加学習（`scripts/eval_blended.py` で checkpoint 選択）
+- `scripts/eval_blended.py` — blended Top-1（AJIMEE-SKK Dev のドメイン均等＋4 ベンチのマクロ平均）
 
 ## クイックスタート
 
