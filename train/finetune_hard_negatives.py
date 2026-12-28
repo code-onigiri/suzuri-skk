@@ -305,7 +305,7 @@ def main() -> None:
         offset += size
     fixed = torch.cat(pools)
     n_easy = int(len(easy_idx) * args.easy_frac)
-    steps_per_epoch = (len(fixed) + n_easy) // args.batch
+    steps_per_epoch = max(1, (len(fixed) + n_easy) // args.batch)
     total = max(1, int(steps_per_epoch * args.epochs))
     main_rank = rank[:n_main]
     print(
