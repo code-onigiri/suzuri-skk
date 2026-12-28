@@ -74,15 +74,16 @@ class PackedDataset:
         reader.finish()
         self.q_starts = offsets(self.q_lens.sum(axis=1))
         self.c_starts = offsets(self.counts)
-        self.id_starts = offsets(c_lens)
+        id_starts = offsets(c_lens)
         self.c_lens = c_lens
         if (not n or not ctx_buckets or not cand_buckets or np.any(self.counts == 0)
                 or np.any(self.targets >= self.counts)
-                or (self.q_starts[-1], self.c_starts[-1], self.id_starts[-1]) != (q, c, ids)
+                or (self.q_starts[-1], self.c_starts[-1], id_starts[-1]) != (q, c, ids)
                 or self.q_ids.max(initial=0) >= ctx_buckets
                 or self.c_ids.max(initial=0) >= cand_buckets
                 or not np.isfinite(self.meta).all()):
             raise ValueError(f"Invalid or empty training data: {path}")
+        self.cid_ex_starts = id_starts[self.c_starts]
 
     def __len__(self):
         return len(self.counts)
@@ -96,7 +97,7 @@ class PackedDataset:
         counts = self.counts[indices].astype(np.int64)
         c_lens = gather(self.c_lens, self.c_starts, self.c_starts[1:], indices)
         meta = gather(self.meta, self.c_starts, self.c_starts[1:], indices)
-        c_ids = gather(self.c_ids, self.id_starts[self.c_starts], self.id_starts[self.c_starts[1:]],
+        c_ids = gather(self.c_ids, self.cid_ex_starts, self.cid_ex_starts[1:],
                        indices).astype(np.int64)
         arrays = (q_ids, offsets(q_lens.ravel())[:-1], q_lens, c_ids, offsets(c_lens)[:-1],
                   meta, counts, self.targets[indices].astype(np.int64))
