@@ -1,6 +1,7 @@
-"""Adapt only v11's fusion head to packed Japanese weak-domain samples."""
+"""Adapt v11's fusion head or all dense layers to packed Japanese weak-domain samples."""
 
 import argparse
+import math
 import struct
 import time
 from pathlib import Path
@@ -78,7 +79,7 @@ def make_batch(ds, idx, device):
     return tuple(torch.from_numpy(a).to(device) for a in arrays)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, type=Path)
     parser.add_argument(
@@ -87,11 +88,16 @@ def main():
     )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--device", default="cuda", choices=("cpu", "cuda"))
-    parser.add_argument("--max-steps", type=int, default=90)
+    parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--max-steps", type=int)
     parser.add_argument("--batch-size", type=int, default=512)
-    args = parser.parse_args()
-    if args.max_steps < 1 or args.batch_size < 1:
-        parser.error("max steps and batch size must be positive")
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--trainable", choices=("fusion", "dense"), default="fusion")
+    args = parser.parse_args(argv)
+    if args.epochs < 1 or args.batch_size < 1 or (args.max_steps is not None and args.max_steps < 1):
+        parser.error("epochs, batch size, and max steps must be positive")
+    if not math.isfinite(args.lr) or args.lr <= 0:
+        parser.error("learning rate must be finite and positive")
     start = time.monotonic()
     torch.set_num_threads(2)
     device = torch.device(args.device)
@@ -108,17 +114,25 @@ def main():
     student.to(device).eval().requires_grad_(False)
     teacher.to(device).eval().requires_grad_(False)
     for name, param in student.named_parameters():
-        param.requires_grad_(name.startswith("f_"))
+        param.requires_grad_(name in DENSE_NAMES if args.trainable == "dense" else name.startswith("f_"))
     opt = torch.optim.AdamW(filter(lambda p: p.requires_grad, student.parameters()),
-                            lr=1e-4, weight_decay=0.0)
-    order = np.random.default_rng(20261228).permutation(ds["num_ex"])
-    steps = min(args.max_steps, (len(order) + args.batch_size - 1) // args.batch_size)
-    if steps == 0:
+                            lr=args.lr, weight_decay=0.0)
+    if ds["num_ex"] == 0:
         raise ValueError("No training samples")
-    checkpoints = {max(1, steps // 4), max(1, steps // 2), steps}
+    rng = np.random.default_rng(20261228)
+    steps_per_epoch = math.ceil(ds["num_ex"] / args.batch_size)
+    steps = steps_per_epoch * args.epochs
+    if args.max_steps is not None:
+        steps = min(steps, args.max_steps)
+    checkpoints = {max(1, steps_per_epoch // 4), max(1, steps // 4), max(1, steps // 2), steps}
+    print(f"Training {args.trainable} at lr={args.lr:g} for {steps} steps", flush=True)
     args.out.mkdir(parents=True, exist_ok=True)
-    for step in range(1, steps + 1):
-        idx = order[(step - 1) * args.batch_size:step * args.batch_size]
+    for i in range(steps):
+        batch = i % steps_per_epoch
+        if batch == 0:
+            order = rng.permutation(ds["num_ex"])
+        idx = order[batch * args.batch_size:(batch + 1) * args.batch_size]
+        step = i + 1
         *inputs, targets = make_batch(ds, idx, device)
         with torch.no_grad():
             baseline, _ = teacher(*inputs)

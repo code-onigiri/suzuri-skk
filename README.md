@@ -33,6 +33,17 @@ AJIMEE 全スプリット（公開版: [code-onigiri/AJIMEE-SKK](https://github.
 - `Games & Colloquial v1` 内訳: 口語動詞 **100.00%** (27/27)・促音タイポ **100.00%** (4/4)・慣用読み **100.00%** (6/6)・ゲーム文脈 **97.75%** (87/89)
 - `Bilingual Collision v1` 内訳: 崩れローマ字英語 **100.00%** (20/20)・1-Edit タイポ補正 **100.00%** (15/15)・日英衝突(英語勝) **95.71%** (67/70)・日英衝突(日本語勝) **92.31%** (60/65)
 
+### 追加学習の評価
+
+履歴なしの blended Top-1 は、AJIMEE-SKK Dev・Modern Proper・Broad Subculture・Games & Colloquial・Bilingual Collision の単純平均です。Dev だけは全問の集計値（v11: 88.56%）ではなく、6 ドメイン（business、colloquial-chat、colloquial-speech、general、production-feedback、tech-web）の Top-1 を等重みで平均します。v11 のドメイン平均は **90.08%**、blended Top-1 は **95.36%** です。
+
+```bash
+RUSTFLAGS="-C target-cpu=native" cargo build --release --example bench_skk --example bench_bilingual
+python3 scripts/score_v11_blend.py --model artifacts/skk_reranker_v11.szsk
+```
+
+スコアラーは配布データを `~/.local/share/suzuri-ime`（変更は `--data-dir`）から読み、日英セットは `bench_bilingual --english english_v1.tsv` で評価します。チェックポイントは blended Top-1 で選び、AJIMEE-SKK Test は選定後の最終評価にのみ使用します。
+
 ## 主な辞書・データ構築・学習スクリプト
 
 - `scripts/build_merged_dict_v9_games.py` — 基本 SKK 辞書＋現代語・ボカロ・サブカル・ゲーム (`SKK-JISYO.suzuri-games.utf8`)・jawiki・Wikidata・キャラ辞書を既存一般語順位を保護しつつ統合
@@ -41,7 +52,7 @@ AJIMEE 全スプリット（公開版: [code-onigiri/AJIMEE-SKK](https://github.
 - `scripts/build_emoji_lexicon.py` — Unicode CLDR 日本語/英語アノテーション (`Unicode-3.0`)＋厳選顔文字から絵文字・顔文字辞書 `dicts/emoji_v1.tsv` (7,674 キー) を構築
 - `scripts/build_english_lexicon.py` — 50,295 語頻度付き英語辞書＋535 語正規技術表記 `dicts/english_v1.tsv` を構築
 - `train/modal_train_v11.py` — Modal A100-40GB による `SZSK0009 v11` 共同学習・INT8 エクスポート
-- `train/finetune_v11.py` — 配布済み v11 の融合ヘッドを追加学習。配布モデル用の学習データを `pack_train_bin` で作る際は、`--ctx-buckets 262144 --cand-buckets 262144` を指定してください（既定値は各 131072）。
+- `train/finetune_v11.py` — 配布済み v11 の融合ヘッド（既定）または全密結合層（`--trainable dense`、埋め込みは固定）を追加学習。`--epochs` と `--lr` で学習量を調整できます。配布モデル用の学習データを `pack_train_bin` で作る際は、`--ctx-buckets 262144 --cand-buckets 262144` を指定してください（既定値は各 131072）。
 
 ## クイックスタート
 
@@ -74,7 +85,7 @@ RUSTFLAGS="-C target-cpu=native" cargo run --release --example bench_bilingual -
   --sem artifacts/sem_ruri_v1.szsm \
   --english dicts/english_v1.tsv \
   --model artifacts/skk_reranker_v11.szsk \
-  --data bench/bilingual_collision_v1.jsonl
+  --bench bench/bilingual_collision_v1.jsonl
 
 # WebUI プレイグラウンド起動 (http://127.0.0.1:8765/)
 RUSTFLAGS="-C target-cpu=native" cargo run --release --example webui -- --port 8765 \
