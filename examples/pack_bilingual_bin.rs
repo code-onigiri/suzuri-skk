@@ -80,7 +80,7 @@ fn main() {
     let mut sem_path = PathBuf::from("artifacts/sem_ruri_v1.szsm");
     let mut english_path = PathBuf::from("dicts/english_v1.tsv");
     let mut in_path = PathBuf::from("artifacts/data/bilingual_train_v10.jsonl");
-    let mut out_path = PathBuf::from("artifacts/data/train_bilingual_v10.sztr");
+    let mut out_path = None;
     let ctx_buckets: usize = 262_144;
     let cand_buckets: usize = 262_144;
     let max_train_cands: usize = 24;
@@ -95,13 +95,18 @@ fn main() {
             "--sem" => { i += 1; if let Some(v) = args.get(i) { sem_path = PathBuf::from(v); } }
             "--english" => { i += 1; if let Some(v) = args.get(i) { english_path = PathBuf::from(v); } }
             "--in" => { i += 1; if let Some(v) = args.get(i) { in_path = PathBuf::from(v); } }
-            "--out" => { i += 1; if let Some(v) = args.get(i) { out_path = PathBuf::from(v); } }
+            "--out" => { i += 1; out_path = args.get(i).map(PathBuf::from).or(out_path); }
             "--v10" => { rich_left_context = true; }
             _ => {}
         }
         i += 1;
     }
 
+    let out_path = out_path.unwrap_or_else(|| PathBuf::from(if rich_left_context {
+        "artifacts/data/train_bilingual_v12.sztr"
+    } else {
+        "artifacts/data/train_bilingual_v10.sztr"
+    }));
     let t0 = Instant::now();
     let mut dict = SkkDict::load_auto(&dict_path).expect("load dict");
     if freq_path.exists() {
