@@ -334,8 +334,8 @@ fn main() {
     let mut out_path: Option<PathBuf> = None;
     let mut teacher_out_path: Option<PathBuf> = None;
     let mut max_teacher_examples: usize = 250_000;
-    let mut ctx_buckets: usize = 131_072;
-    let mut cand_buckets: usize = 131_072;
+    let mut ctx_buckets = None;
+    let mut cand_buckets = None;
     let max_dict_cands: usize = 48;
     let mut max_train_cands: usize = 24;
     let mut max_examples: usize = 2_600_000;
@@ -355,8 +355,8 @@ fn main() {
             "--out" => { i += 1; out_path = args.get(i).map(PathBuf::from); }
             "--teacher-out" => { i += 1; teacher_out_path = args.get(i).map(PathBuf::from); }
             "--max-teacher" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_teacher_examples = v; } }
-            "--ctx-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { ctx_buckets = v; } }
-            "--cand-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { cand_buckets = v; } }
+            "--ctx-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { ctx_buckets = Some(v); } }
+            "--cand-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { cand_buckets = Some(v); } }
             "--max-train-cands" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_train_cands = v; } }
             "--max-examples" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_examples = v; } }
             "--hard-mine" => { hard_mine = true; }
@@ -367,6 +367,9 @@ fn main() {
         i += 1;
     }
 
+    let default_buckets = if rich_left_context { 262_144 } else { 131_072 };
+    let ctx_buckets = ctx_buckets.unwrap_or(default_buckets);
+    let cand_buckets = cand_buckets.unwrap_or(default_buckets);
     let t0 = Instant::now();
     let mut dict = SkkDict::load_auto(&dict_path.expect("--dict required")).expect("load dict");
     if let Some(ref ep) = extra_dict_path {
