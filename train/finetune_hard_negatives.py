@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import szsk  # noqa: E402
-from eval_blended import evaluate  # noqa: E402
+from eval_blended import build, evaluate  # noqa: E402
 
 NUM_CTX_SLOTS = 8
 NUM_Q_BAGS = 9
@@ -331,6 +331,7 @@ def main() -> None:
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     log = (args.out_dir / "log.jsonl").open("w")
+    build()
     start = evaluate(args.base, args.data_dir, args.ajimee_dir)
     print(f"base  {summarize(start)}", flush=True)
     best = (-1.0, -1.0)
