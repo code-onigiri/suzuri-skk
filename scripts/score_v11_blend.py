@@ -56,6 +56,7 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".local/share/suzuri-ime")
     parser.add_argument("--examples-dir", type=Path, default=ROOT / "target/release/examples")
     args = parser.parse_args()
+    examples_dir = args.examples_dir.resolve()
     common = [
         "--dict", args.data_dir / "merged_v9_games.szdk",
         "--freq", args.data_dir / "ngram_v7.szng",
@@ -65,7 +66,7 @@ def main():
     ]
 
     def run(example, *options):
-        return subprocess.check_output([args.examples_dir / example, *common, *options], text=True)
+        return subprocess.check_output([examples_dir / example, *common, *options], text=True)
 
     domains = {}
     with TemporaryDirectory() as temp:
