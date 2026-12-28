@@ -5,7 +5,7 @@ Run with Python 3.12 plus fugashi and unidic-lite. Verification replays the
 source selection against the cached, hash-checked inputs: the training TSV
 contains no right context, so it cannot establish source isolation on its own.
 Keep the source cache if you need to verify later; Tatoeba replaces its export.
-Put JWTD_v2/v2/{dev,test}.json from the AJIMEE-Bench revision in BENCH_URL
+Put JWTD_v2/v2/{dev,test,legacy_v1}.json from the AJIMEE-Bench revision in BENCH_URL
 in /tmp/weak-domain-ajimee or pass the directory with --raw-dir.
 """
 
@@ -36,6 +36,8 @@ BENCH = {
             "7944118f7f6635f31f8c1014d50e1f6c743852e38cd63520dc87759fa6221bf2"),
     "test": (748, 130, "e5b847dc852fedb452294ea974e48d64b62ce131087d90c9a2e958a1c907db2c",
              "e7c140be18d21c08c46b9c9bf921ed08513d5fa3ee5b7e61be34997cfc539b05"),
+    "legacy_v1": (1172, 200, "b53347340687b9bdaea82a7802b46571d4df3595ab7875ea16c72ee1b6c2a93e",
+                  "ffab5935c0b48bb23228631b582feefc998a596f83082328192f4bf564f3280a"),
 }
 TATOEBA_URL = "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences.tsv.bz2"
 WIKI_DATASET = "range3/wikipedia-ja-20230101"

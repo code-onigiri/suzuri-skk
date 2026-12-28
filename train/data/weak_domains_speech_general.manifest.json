@@ -1,21 +1,21 @@
 {
   "rows": {
-    "total": 40012,
-    "with_okuri": 6922,
-    "without_okuri": 33090,
-    "source_sentences": 7680,
+    "total": 40004,
+    "with_okuri": 6927,
+    "without_okuri": 33077,
+    "source_sentences": 7698,
     "by_domain": {
       "speech": {
-        "with_okuri": 5563,
-        "without_okuri": 14438,
-        "total": 20001,
-        "source_sentences": 6286
+        "with_okuri": 5575,
+        "without_okuri": 14428,
+        "total": 20003,
+        "source_sentences": 6290
       },
       "general": {
-        "with_okuri": 1359,
-        "without_okuri": 18652,
-        "total": 20011,
-        "source_sentences": 1394
+        "with_okuri": 1352,
+        "without_okuri": 18649,
+        "total": 20001,
+        "source_sentences": 1408
       }
     }
   },
@@ -53,7 +53,7 @@
     "speech_shuffle_seed": 42,
     "wiki_rows_per_offset": 20
   },
-  "tsv_sha256": "3bd094a745c952f8867530ecd398d2a36ac18c0de5fa30cb63540654c3e1a9c5",
+  "tsv_sha256": "bfaa2b988951a6ab62bd84a5bf52e57487bfd6e37e4b1da7ea04592bfefd5d5b",
   "leakage": {
     "ajimee_bench_revision": "c0783bba1ec6b9a9e06d07fa52ce3e23d0a7dfe1",
     "ajimee_bench_url": "https://raw.githubusercontent.com/nyanko3141592/AJIMEE-Bench/c0783bba1ec6b9a9e06d07fa52ce3e23d0a7dfe1/JWTD_v2/v2",
@@ -65,8 +65,8 @@
         "distinct_normalized_source_texts_checked": 615,
         "ajimee_skk_sha256": "7944118f7f6635f31f8c1014d50e1f6c743852e38cd63520dc87759fa6221bf2",
         "filtered": {
-          "source_sentences": 180,
-          "rows": 643
+          "source_sentences": 182,
+          "rows": 646
         },
         "verified_post_build_overlaps": 0
       },
@@ -77,7 +77,18 @@
         "ajimee_skk_sha256": "e7c140be18d21c08c46b9c9bf921ed08513d5fa3ee5b7e61be34997cfc539b05",
         "filtered": {
           "source_sentences": 75,
-          "rows": 150
+          "rows": 151
+        },
+        "verified_post_build_overlaps": 0
+      },
+      "legacy_v1": {
+        "items_checked": 1172,
+        "upstream_records_checked": 200,
+        "distinct_normalized_source_texts_checked": 726,
+        "ajimee_skk_sha256": "ffab5935c0b48bb23228631b582feefc998a596f83082328192f4bf564f3280a",
+        "filtered": {
+          "source_sentences": 79,
+          "rows": 281
         },
         "verified_post_build_overlaps": 0
       }
