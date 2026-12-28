@@ -356,7 +356,7 @@ fn main() {
     }
 
     let t0 = Instant::now();
-    let mut dict = SkkDict::load_utf8(&dict_path.expect("--dict required")).expect("load dict");
+    let mut dict = SkkDict::load_auto(&dict_path.expect("--dict required")).expect("load dict");
     if let Some(ref ep) = extra_dict_path {
         let _ = dict.load_extra_skk(ep).expect("load extra dict");
     }
