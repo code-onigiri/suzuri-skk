@@ -81,7 +81,10 @@ def make_batch(ds, idx, device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, type=Path)
-    parser.add_argument("--data", required=True, type=Path)
+    parser.add_argument(
+        "--data", required=True, type=Path,
+        help="Packed SZTR data. For shipped v11, pack with --ctx-buckets 262144 --cand-buckets 262144.",
+    )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--device", default="cuda", choices=("cpu", "cuda"))
     parser.add_argument("--max-steps", type=int, default=90)
@@ -95,6 +98,12 @@ def main():
     print(f"Device: {torch.cuda.get_device_name(device) if device.type == 'cuda' else device}", flush=True)
     blob = args.model.read_bytes()
     student, offset = load_v11(blob)
+    ds = _load_sztr(args.data)
+    if (ds["ctx_buckets"], ds["cand_buckets"]) != (student.ctx_buckets, student.cand_buckets):
+        parser.error(
+            f"Packed feature buckets ({ds['ctx_buckets']}, {ds['cand_buckets']}) do not match the seed model. "
+            f"Repack with --ctx-buckets {student.ctx_buckets} --cand-buckets {student.cand_buckets}."
+        )
     teacher, _ = load_v11(blob)
     student.to(device).eval().requires_grad_(False)
     teacher.to(device).eval().requires_grad_(False)
@@ -102,9 +111,6 @@ def main():
         param.requires_grad_(name.startswith("f_"))
     opt = torch.optim.AdamW(filter(lambda p: p.requires_grad, student.parameters()),
                             lr=1e-4, weight_decay=0.0)
-    ds = _load_sztr(args.data)
-    if (ds["ctx_buckets"], ds["cand_buckets"]) != (student.ctx_buckets, student.cand_buckets):
-        raise ValueError("Packed feature buckets do not match the seed model")
     order = np.random.default_rng(20261228).permutation(ds["num_ex"])
     steps = min(args.max_steps, (len(order) + args.batch_size - 1) // args.batch_size)
     if steps == 0:
