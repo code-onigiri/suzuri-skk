@@ -21,7 +21,8 @@ use std::time::Instant;
 use suzuri_skk::colloc::{CollocScore, CollocTable};
 use suzuri_skk::dict::{CandidateKind, CandidateSource};
 use suzuri_skk::features::{
-    KanjiReuseCache, NUM_CTX_SLOTS, extract_candidate_features_stack, extract_query_features_stack,
+    KanjiReuseCache, LEFT_MORPH_DIM, LeftMorphFeatures, NUM_CTX_SLOTS,
+    extract_candidate_features_stack, extract_query_features_stack,
     is_hiragana_only, is_kanji_only, is_katakana_only, is_symbol_only,
 };
 use suzuri_skk::freq::LeftTailCache;
@@ -30,8 +31,11 @@ use suzuri_skk::sem::SemScore;
 use suzuri_skk::SkkDict;
 
 const MAGIC: &[u8; 8] = b"SZTR0006";
+const MAGIC_SZTR8: &[u8; 8] = b"SZTR0008";
 const NUM_Q_BAGS: usize = NUM_CTX_SLOTS + 1; // 9
 const META_DIM: usize = 34;
+const BILINGUAL_META_DIM: usize = 6;
+const RICH_META_DIM: usize = META_DIM + BILINGUAL_META_DIM + LEFT_MORPH_DIM;
 
 struct PackedExample {
     q_bag_lens: [u16; NUM_Q_BAGS],
@@ -60,6 +64,7 @@ fn pack_one(
     max_dict_cands: usize,
     max_train_cands: usize,
     hard_mine: bool,
+    rich_left_context: bool,
     want_teacher: bool,
     seed: usize,
     runtime_funnel: bool,
@@ -160,6 +165,7 @@ fn pack_one(
     let k = cands.len();
 
     let qf = extract_query_features_stack(left, &g_slice, reading, okuri, ctx_buckets);
+    let left_morph = rich_left_context.then(|| LeftMorphFeatures::new(left));
     let mut q_bag_lens = [0u16; NUM_Q_BAGS];
     let mut q_ids = Vec::with_capacity(140);
     for z in 0..NUM_CTX_SLOTS {
@@ -207,7 +213,7 @@ fn pack_one(
 
     let mut c_bag_lens = Vec::with_capacity(k);
     let mut c_ids = Vec::with_capacity(k * 14);
-    let mut c_meta = Vec::with_capacity(k * META_DIM);
+    let mut c_meta = Vec::with_capacity(k * if rich_left_context { RICH_META_DIM } else { META_DIM });
     let mut cid_buf = [0u32; 40];
 
     for (((c, st), cl), sm) in cands.iter().zip(&stats).zip(&collocs).zip(&sems) {
@@ -263,6 +269,10 @@ fn pack_one(
             if max_sm.is_finite() { sm.ctx_mean - max_sm } else { 0.0 },
         ];
         c_meta.extend_from_slice(&meta);
+        if let Some(left_morph) = &left_morph {
+            c_meta.extend_from_slice(&[0.0; BILINGUAL_META_DIM]);
+            c_meta.extend_from_slice(&left_morph.candidate_features(c));
+        }
     }
 
     let scores = model.map_or_else(Vec::new, |m| {
@@ -345,8 +355,8 @@ fn main() {
     let mut out_path: Option<PathBuf> = None;
     let mut teacher_out_path: Option<PathBuf> = None;
     let mut max_teacher_examples: usize = 250_000;
-    let mut ctx_buckets: usize = 131_072;
-    let mut cand_buckets: usize = 131_072;
+    let mut ctx_buckets = None;
+    let mut cand_buckets = None;
     let max_dict_cands: usize = 48;
     let mut max_train_cands: usize = 24;
     let mut max_examples: usize = 2_600_000;
@@ -354,6 +364,7 @@ fn main() {
     let mut runtime_funnel = false;
     let mut model_path: Option<PathBuf> = None;
     let mut scores_out_path: Option<PathBuf> = None;
+    let mut rich_left_context = false;
     let mut threads: usize = 10;
 
     let mut i = 1;
@@ -368,20 +379,24 @@ fn main() {
             "--out" => { i += 1; out_path = args.get(i).map(PathBuf::from); }
             "--teacher-out" => { i += 1; teacher_out_path = args.get(i).map(PathBuf::from); }
             "--max-teacher" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_teacher_examples = v; } }
-            "--ctx-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { ctx_buckets = v; } }
-            "--cand-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { cand_buckets = v; } }
+            "--ctx-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { ctx_buckets = Some(v); } }
+            "--cand-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { cand_buckets = Some(v); } }
             "--max-train-cands" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_train_cands = v; } }
             "--max-examples" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_examples = v; } }
             "--hard-mine" => { hard_mine = true; }
             "--runtime-funnel" => { runtime_funnel = true; }
             "--model" => { i += 1; model_path = args.get(i).map(PathBuf::from); }
             "--scores-out" => { i += 1; scores_out_path = args.get(i).map(PathBuf::from); }
+            "--v10" => { rich_left_context = true; }
             "--threads" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { threads = v; } }
             _ => {}
         }
         i += 1;
     }
 
+    let default_buckets = if rich_left_context { 262_144 } else { 131_072 };
+    let ctx_buckets = ctx_buckets.unwrap_or(default_buckets);
+    let cand_buckets = cand_buckets.unwrap_or(default_buckets);
     let t0 = Instant::now();
     let mut dict = SkkDict::load_auto(&dict_path.expect("--dict required")).expect("load dict");
     if let Some(ref ep) = extra_dict_path {
@@ -445,6 +460,7 @@ fn main() {
                             max_dict_cands,
                             max_train_cands,
                             hard_mine,
+                            rich_left_context,
                             want_teacher,
                             seed,
                             runtime_funnel,
@@ -465,6 +481,7 @@ fn main() {
                             max_dict_cands,
                             max_train_cands,
                             hard_mine,
+                            rich_left_context,
                             false,
                             seed.wrapping_add(17),
                             runtime_funnel,
@@ -487,6 +504,7 @@ fn main() {
                             max_dict_cands,
                             max_train_cands,
                             hard_mine,
+                            rich_left_context,
                             want_teacher,
                             seed,
                             runtime_funnel,
@@ -564,7 +582,7 @@ fn main() {
         let _ = std::fs::create_dir_all(parent);
     }
     let mut w = BufWriter::new(File::create(&out_path).expect("create out"));
-    w.write_all(MAGIC).unwrap();
+    w.write_all(if rich_left_context { MAGIC_SZTR8 } else { MAGIC }).unwrap();
     w.write_all(&num_examples.to_le_bytes()).unwrap();
     w.write_all(&(ctx_buckets as u32).to_le_bytes()).unwrap();
     w.write_all(&(cand_buckets as u32).to_le_bytes()).unwrap();
