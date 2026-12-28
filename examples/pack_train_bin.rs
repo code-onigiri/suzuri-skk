@@ -4,6 +4,7 @@
 //! - 近距離/遠距離分離 PPMI (`near_max_pmi`, `max_pmi`, `top3_sum_pmi`) を含む 26 次元メタデータを格納。
 //! - `--teacher-out <jsonl>` 指定時、特に難しい上位例（統計誤答またはマージン小）を
 //!   Modal 日本語 LLM 教師蒸留用のコンパクト JSONL（`ex_idx, left, cands`）として同時出力する。
+//! - `--teacher-all` は曖昧さによる選別を行わず、`--max-teacher` 件まで出力する。
 //! - `--runtime-funnel`: keep exactly the candidates `SuzuriSkkEngine` sends to the reranker
 //!   (statistical Top-`max-train-cands`, no document-repeat feature); rows whose answer
 //!   falls outside them are dropped.
@@ -50,6 +51,23 @@ struct PackedExample {
     scores: Vec<f32>,
 }
 
+#[derive(Clone, Copy)]
+enum TeacherSelection {
+    None,
+    Ambiguous,
+    All,
+}
+
+impl TeacherSelection {
+    fn includes(self, left: &str, candidate_count: usize, margin: f32) -> bool {
+        match self {
+            Self::None => false,
+            Self::Ambiguous => left.chars().count() >= 4 && candidate_count >= 3 && margin < 2.4,
+            Self::All => true,
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn pack_one(
     dict: &SkkDict,
@@ -65,7 +83,7 @@ fn pack_one(
     max_train_cands: usize,
     hard_mine: bool,
     rich_left_context: bool,
-    want_teacher: bool,
+    teacher: TeacherSelection,
     seed: usize,
     runtime_funnel: bool,
     model: Option<&NeuralReranker>,
@@ -280,11 +298,7 @@ fn pack_one(
     });
 
     // LLM 教師蒸留用: 入力側の曖昧さ（gold を見ない！）のみで選別 → 事前確率バイアスゼロ！
-    let teacher_payload = if want_teacher
-        && left.chars().count() >= 4
-        && k >= 3
-        && margin < 2.4
-    {
+    let teacher_payload = if teacher.includes(left, k, margin) {
         let ctx_text = if gctx.is_empty() {
             left.to_string()
         } else {
@@ -354,6 +368,7 @@ fn main() {
     let mut in_path: Option<PathBuf> = None;
     let mut out_path: Option<PathBuf> = None;
     let mut teacher_out_path: Option<PathBuf> = None;
+    let mut teacher_all = false;
     let mut max_teacher_examples: usize = 250_000;
     let mut ctx_buckets = None;
     let mut cand_buckets = None;
@@ -378,6 +393,7 @@ fn main() {
             "--in" => { i += 1; in_path = args.get(i).map(PathBuf::from); }
             "--out" => { i += 1; out_path = args.get(i).map(PathBuf::from); }
             "--teacher-out" => { i += 1; teacher_out_path = args.get(i).map(PathBuf::from); }
+            "--teacher-all" => { teacher_all = true; }
             "--max-teacher" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { max_teacher_examples = v; } }
             "--ctx-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { ctx_buckets = Some(v); } }
             "--cand-buckets" => { i += 1; if let Some(v) = args.get(i).and_then(|s| s.parse().ok()) { cand_buckets = Some(v); } }
@@ -432,7 +448,11 @@ fn main() {
         .collect();
     println!("Read {} TSV lines in {:.1}s", lines.len(), t0.elapsed().as_secs_f64());
 
-    let want_teacher = teacher_out_path.is_some();
+    let teacher = match (teacher_out_path.is_some(), teacher_all) {
+        (false, _) => TeacherSelection::None,
+        (true, false) => TeacherSelection::Ambiguous,
+        (true, true) => TeacherSelection::All,
+    };
     let chunk_size = (lines.len() / threads.max(1)).max(1);
     let mut all_packed: Vec<PackedExample> = Vec::with_capacity(max_examples.min(lines.len()));
 
@@ -470,7 +490,7 @@ fn main() {
                             max_train_cands,
                             hard_mine,
                             rich_left_context,
-                            want_teacher,
+                            teacher,
                             seed,
                             runtime_funnel,
                             model.as_deref(),
@@ -491,7 +511,10 @@ fn main() {
                             max_train_cands,
                             hard_mine,
                             rich_left_context,
-                            false,
+                            match teacher {
+                                TeacherSelection::All => TeacherSelection::All,
+                                _ => TeacherSelection::None,
+                            },
                             seed.wrapping_add(17),
                             runtime_funnel,
                             model.as_deref(),
@@ -514,7 +537,7 @@ fn main() {
                             max_train_cands,
                             hard_mine,
                             rich_left_context,
-                            want_teacher,
+                            teacher,
                             seed,
                             runtime_funnel,
                             model.as_deref(),
@@ -634,4 +657,19 @@ fn main() {
 
     let sz_mb = std::fs::metadata(&out_path).unwrap().len() as f64 / (1024.0 * 1024.0);
     println!("Wrote {} ({:.1} MB) in {:.1}s", out_path.display(), sz_mb, t0.elapsed().as_secs_f64());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TeacherSelection;
+
+    #[test]
+    fn teacher_selection_preserves_legacy_filter_unless_all_requested() {
+        assert!(!TeacherSelection::None.includes("今日はね", 3, 1.0));
+        assert!(TeacherSelection::Ambiguous.includes("今日はね", 3, 1.0));
+        assert!(!TeacherSelection::Ambiguous.includes("", 3, 1.0));
+        assert!(!TeacherSelection::Ambiguous.includes("今日はね", 2, 1.0));
+        assert!(!TeacherSelection::Ambiguous.includes("今日はね", 3, 2.4));
+        assert!(TeacherSelection::All.includes("", 2, 2.4));
+    }
 }
