@@ -1,0 +1,86 @@
+{
+  "rows": {
+    "total": 40012,
+    "with_okuri": 6922,
+    "without_okuri": 33090,
+    "source_sentences": 7680,
+    "by_domain": {
+      "speech": {
+        "with_okuri": 5563,
+        "without_okuri": 14438,
+        "total": 20001,
+        "source_sentences": 6286
+      },
+      "general": {
+        "with_okuri": 1359,
+        "without_okuri": 18652,
+        "total": 20011,
+        "source_sentences": 1394
+      }
+    }
+  },
+  "sources": {
+    "speech": {
+      "url": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences.tsv.bz2?download=1",
+      "last_modified": "Sat, 26 Dec 2026 06:39:01 GMT",
+      "sha256": "3c1648eb224f895aeba0b2028d37281c201ad7390f7ad5bf66abd89a51ed8e0f",
+      "license": "CC BY 2.0 FR",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/fr/",
+      "attribution": "Japanese sentences by Tatoeba contributors; modified into word-level SKK training examples. Use --attribution-out for links to the sentence and its contributor."
+    },
+    "general": {
+      "url": "https://huggingface.co/datasets/range3/wikipedia-ja-20230101/tree/8e3272f867812aa23cfd3214a36f44aafd45d4fc",
+      "viewer_url": "https://datasets-server.huggingface.co/rows",
+      "revision": "8e3272f867812aa23cfd3214a36f44aafd45d4fc",
+      "snapshot": "2023-01-01",
+      "license": "CC BY-SA 3.0 / GFDL; Wikipedia-derived rows use CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "attribution": "Japanese Wikipedia contributors (article histories). Article links are reproducible with --attribution-out. Sentences were segmented and converted into word-level SKK training examples.",
+      "pages": {
+        "10000": {
+          "url": "https://datasets-server.huggingface.co/rows?dataset=range3%2Fwikipedia-ja-20230101&config=default&split=train&offset=10000&length=20",
+          "sha256": "f28a3f2b7bb79ad03670ed27b86a2f30ac9c6b8bfa4acb4e4b0c4ff1cb4392cf"
+        },
+        "60000": {
+          "url": "https://datasets-server.huggingface.co/rows?dataset=range3%2Fwikipedia-ja-20230101&config=default&split=train&offset=60000&length=20",
+          "sha256": "430892eea7b0bd5859de2ffe09145fed97cd4b679bec189cc362bb687ce118e6"
+        }
+      }
+    }
+  },
+  "selection": {
+    "rows_per_domain": 20000,
+    "speech_shuffle_seed": 42,
+    "wiki_rows_per_offset": 20
+  },
+  "tsv_sha256": "3bd094a745c952f8867530ecd398d2a36ac18c0de5fa30cb63540654c3e1a9c5",
+  "leakage": {
+    "ajimee_bench_revision": "c0783bba1ec6b9a9e06d07fa52ce3e23d0a7dfe1",
+    "ajimee_bench_url": "https://raw.githubusercontent.com/nyanko3141592/AJIMEE-Bench/c0783bba1ec6b9a9e06d07fa52ce3e23d0a7dfe1/JWTD_v2/v2",
+    "minimum_shared_normalized_substring_characters": 8,
+    "splits": {
+      "dev": {
+        "items_checked": 1652,
+        "upstream_records_checked": 298,
+        "distinct_normalized_source_texts_checked": 615,
+        "ajimee_skk_sha256": "7944118f7f6635f31f8c1014d50e1f6c743852e38cd63520dc87759fa6221bf2",
+        "filtered": {
+          "source_sentences": 180,
+          "rows": 643
+        },
+        "verified_post_build_overlaps": 0
+      },
+      "test": {
+        "items_checked": 748,
+        "upstream_records_checked": 130,
+        "distinct_normalized_source_texts_checked": 285,
+        "ajimee_skk_sha256": "e7c140be18d21c08c46b9c9bf921ed08513d5fa3ee5b7e61be34997cfc539b05",
+        "filtered": {
+          "source_sentences": 75,
+          "rows": 150
+        },
+        "verified_post_build_overlaps": 0
+      }
+    }
+  }
+}
