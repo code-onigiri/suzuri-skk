@@ -39,15 +39,34 @@ class Run:
     lr: float
     anchor_l2: float
     epochs: int
+    emb_lr: float | None = None
+    shard_repeats: dict[str, int] | None = None
 
 
-SWEEP = (
+LEGACY_SWEEP = (
     Run("v11_a05_t2_lr1e4", "v11", 0.5, 2, 1e-4, 1e-3, 3),
     Run("v11_a07_t2_lr1e4", "v11", 0.7, 2, 1e-4, 1e-3, 3),
     Run("v11_a05_t2_lr5e5_anc5e3", "v11", 0.5, 2, 5e-5, 5e-3, 3),
     Run("ep02_a05_t2_lr5e5", "epoch-02", 0.5, 2, 5e-5, 2e-3, 2),
     Run("ep02_a07_t2_lr3e5_anc5e3", "epoch-02", 0.7, 2, 3e-5, 5e-3, 2),
 )
+
+V12_COMBINED_SWEEP = (
+    Run("rf_a05_t2_lr1e4_rep1", "v11", 0.5, 2, 1e-4, 1e-3, 3,
+        emb_lr=1e-4, shard_repeats={"speech": 1, "general": 1, "games": 1, "bilingual": 1}),
+    Run("rf_a07_t2_lr1e4_rep1", "v11", 0.7, 2, 1e-4, 1e-3, 3,
+        emb_lr=1e-4, shard_repeats={"speech": 1, "general": 1, "games": 1, "bilingual": 1}),
+    Run("rf_a05_t2_lr1e4_emb5e5_rep_g3b2", "v11", 0.5, 2, 1e-4, 1e-3, 3,
+        emb_lr=5e-5, shard_repeats={"speech": 1, "general": 1, "games": 3, "bilingual": 2}),
+    Run("rf_a07_t2_lr1e4_emb5e5_rep_g3b2", "v11", 0.7, 2, 1e-4, 1e-3, 3,
+        emb_lr=5e-5, shard_repeats={"speech": 1, "general": 1, "games": 3, "bilingual": 2}),
+    Run("rf_a05_t2_lr7e5_emb3e5_anc3e3_rep_g2b2", "v11", 0.5, 2, 7e-5, 3e-3, 3,
+        emb_lr=3e-5, shard_repeats={"speech": 1, "general": 1, "games": 2, "bilingual": 2}),
+    Run("rf_a06_t2_lr15e5_emb5e5_anc2e3_rep_g3b2", "v11", 0.6, 2, 1.5e-4, 2e-3, 3,
+        emb_lr=5e-5, shard_repeats={"speech": 1, "general": 1, "games": 3, "bilingual": 2}),
+)
+
+SWEEPS = {"v12_combined": V12_COMBINED_SWEEP, "legacy": LEGACY_SWEEP}
 
 
 def setup_logging(path):
@@ -266,15 +285,25 @@ def train_run(run, model, datasets, teacher, device, batch_size, output):
     rng = np.random.default_rng(20261228)
     params = list(model.parameters())
     anchors = [p.detach().clone() for p in params]
-    optimizer = torch.optim.AdamW(params, lr=run.lr, weight_decay=0)
+    optim_params = params
+    if run.emb_lr is not None:
+        embeddings = [model.ctx_emb.weight, model.cand_emb.weight, model.ctx_sal_raw]
+        embedding_ids = {id(p) for p in embeddings}
+        optim_params = [
+            {"params": embeddings, "lr": run.emb_lr},
+            {"params": [p for p in params if id(p) not in embedding_ids], "lr": run.lr},
+        ]
+    optimizer = torch.optim.AdamW(optim_params, lr=run.lr, weight_decay=0)
     output.mkdir(parents=True, exist_ok=True)
     metrics = []
     for epoch in range(1, run.epochs + 1):
         start = time.monotonic()
         jobs = []
         for name, ds in datasets.items():
-            order = rng.permutation(len(ds))
-            jobs.extend((name, order[i:i + batch_size]) for i in range(0, len(order), batch_size))
+            repeats = 1 if run.shard_repeats is None else run.shard_repeats.get(name, 1)
+            for _ in range(repeats):
+                order = rng.permutation(len(ds))
+                jobs.extend((name, order[i:i + batch_size]) for i in range(0, len(order), batch_size))
         rng.shuffle(jobs)
         examples = teacher_examples = 0
         sums = torch.zeros(6, device=device)
@@ -381,6 +410,7 @@ def kaggle_main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path)
     parser.add_argument("--output", type=Path, default=Path("/kaggle/working"))
+    parser.add_argument("--sweep", choices=SWEEPS, default="v12_combined")
     parser.add_argument("--teacher-seconds", type=int, default=2850)
     parser.add_argument("--total-seconds", type=int, default=3400)
     parser.add_argument("--chunk-size", type=int, default=256)
@@ -390,6 +420,10 @@ def kaggle_main():
         parser.error("Time limits and batch sizes must be positive")
     start = time.monotonic()
     data = args.data or resolve_dataset(Path("/kaggle/input"))
+    sweep = SWEEPS[args.sweep]
+    for base in sorted({BASES[run.base] for run in sweep}):
+        if not (data / base).is_file():
+            parser.error(f"--sweep {args.sweep} requires {data / base}")
     logs, teacher_out, output = (args.output / name for name in ("logs", "teacher_logits", "checkpoints"))
     for path in (logs, teacher_out, output):
         path.mkdir(parents=True, exist_ok=True)
@@ -407,7 +441,7 @@ def kaggle_main():
     summary["teacher_seconds"] = time.monotonic() - start
     LOG.info("Teacher finished in %.1fs", summary["teacher_seconds"])
     run_workers("student sweep", run_student_worker,
-                [(rank, SWEEP[rank::gpus], data, teacher_out, output, logs, args.batch_size) for rank in range(gpus)],
+                [(rank, sweep[rank::gpus], data, teacher_out, output, logs, args.batch_size) for rank in range(gpus)],
                 start + args.total_seconds)
     summary["total_seconds"] = time.monotonic() - start
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
