@@ -229,12 +229,16 @@ def load_teacher(path, dataset):
         indices = f["ex_indices"]
         scores = f["teacher_scores"]
     width = int(dataset.counts.max())
-    if (indices.ndim != 1 or indices.dtype.kind not in "iu" or scores.shape != (len(indices), width)
-            or np.any(indices < 0) or np.any(indices >= len(dataset)) or len(np.unique(indices)) != len(indices)
-            or not np.array_equal(np.isfinite(scores), np.arange(width)[None] < dataset.counts[indices, None])):
+    if (indices.ndim != 1 or indices.dtype.kind not in "iu"
+            or scores.ndim != 2 or scores.shape[0] != len(indices) or not 0 < scores.shape[1] <= width
+            or np.any(indices < 0) or np.any(indices >= len(dataset)) or len(np.unique(indices)) != len(indices)):
+        raise ValueError(f"Misaligned teacher scores: {path}")
+    counts = dataset.counts[indices]
+    if (counts.max(initial=0) > scores.shape[1]
+            or not np.array_equal(np.isfinite(scores), np.arange(scores.shape[1])[None] < counts[:, None])):
         raise ValueError(f"Misaligned teacher scores: {path}")
     aligned = np.full((len(dataset), width), np.nan, dtype=np.float32)
-    aligned[indices] = scores
+    aligned[indices, :scores.shape[1]] = scores
     return aligned
 
 
