@@ -17,7 +17,7 @@ from importlib.metadata import version
 from pathlib import Path
 from urllib.request import urlopen
 
-DEFAULT_OUT = Path("/tmp/suzuri_external_bench")
+DEFAULT_OUT = Path.home() / ".cache" / "suzuri-skk" / "external_bench"
 MOZC = "https://raw.githubusercontent.com/google/mozc/83e3c2bc7dd937cdfaeefc12dffce68a1e4a58bb/src/data/test/quality_regression_test"
 JCOMMONSENSEQA = "https://raw.githubusercontent.com/yahoojapan/JGLUE/6f071c09316baae89c3d083a90985b4b1cb9968c/datasets/jcommonsenseqa-v1.3/test-v1.3.json"
 JOYO = "https://huggingface.co/datasets/Parakeet-Inc/joyo-kanji-yomi-benchmark-parakeet/resolve/7d2d6a1c6df53d109bfe7386e7ecfa4d2b406e75/data/common_kanji_source.jsonl"
