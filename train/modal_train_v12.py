@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import math
 import time
@@ -287,9 +288,28 @@ def score_teacher_remote(shards: list[str], force: bool = False, chunk_size: int
     out_dir = Path("/vol/teacher")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    todo = [s for s in shards if force or not (out_dir / f"{s}.npz").exists()]
+    def _sha256(p: Path) -> str:
+        h = hashlib.sha256()
+        with p.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    shard_hashes = {s: _sha256(shard_dir / f"{s}.teacher.jsonl") for s in shards}
+
+    def _cache_valid(s: str) -> bool:
+        p = out_dir / f"{s}.npz"
+        if not p.exists():
+            return False
+        try:
+            with np.load(p) as z:
+                return "teacher_sha256" in z and str(z["teacher_sha256"].item()) == shard_hashes[s]
+        except Exception:
+            return False
+
+    todo = [s for s in shards if force or not _cache_valid(s)]
     if not todo:
-        print("All teacher shards already cached:", shards, flush=True)
+        print("All teacher shards already cached (hash-verified):", shards, flush=True)
         return {"cached": shards}
 
     device = torch.device("cuda")
@@ -329,7 +349,12 @@ def score_teacher_remote(shards: list[str], force: bool = False, chunk_size: int
                 )
                 last = now
         indices = np.array([r["i"] for r in rows], dtype=np.int32)
-        np.savez_compressed(out_dir / f"{shard}.npz", ex_indices=indices, teacher_scores=scores)
+        np.savez_compressed(
+            out_dir / f"{shard}.npz",
+            ex_indices=indices,
+            teacher_scores=scores,
+            teacher_sha256=np.array(shard_hashes[shard]),
+        )
         vol.commit()
         elapsed = time.monotonic() - t0
         summary[shard] = {"rows": len(rows), "candidates": int(widths.sum()), "seconds": round(elapsed, 1)}
