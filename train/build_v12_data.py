@@ -347,6 +347,12 @@ def main() -> None:
     ap.add_argument("--data-dir", type=Path, default=Path.home() / ".local/share/suzuri-ime")
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--weak", type=Path, default=ROOT / "train/data/weak_domains_speech_general.tsv.gz")
+    ap.add_argument(
+        "--speech-rows",
+        type=int,
+        default=SPEECH_ROWS_IN_WEAK,
+        help="row boundary splitting --weak into speech vs general shards",
+    )
     ap.add_argument("--wiki-rows", type=int, default=80_000)
     ap.add_argument("--hira-mine-rows", type=int, default=15_000)
     ap.add_argument("--per-article", type=int, default=3)
@@ -387,8 +393,12 @@ def main() -> None:
 
     # 2. Speech + general from weak_domains_speech_general.tsv.gz
     weak_lines = gzip.decompress(args.weak.read_bytes()).decode("utf-8").splitlines(keepends=True)
-    write_rows(weak_lines[:SPEECH_ROWS_IN_WEAK], _BANNED, out / "speech.tsv", "speech")
-    write_rows(weak_lines[SPEECH_ROWS_IN_WEAK:], _BANNED, out / "general.tsv", "general")
+    if not (0 < args.speech_rows < len(weak_lines)):
+        raise ValueError(
+            f"--speech-rows ({args.speech_rows}) must be strictly between 0 and len(--weak) ({len(weak_lines)})"
+        )
+    write_rows(weak_lines[: args.speech_rows], _BANNED, out / "speech.tsv", "speech")
+    write_rows(weak_lines[args.speech_rows :], _BANNED, out / "general.tsv", "general")
 
     # 3. Games colloquial
     games = run_builder("build_games_dict_and_colloc.py", out, "games_colloquial_train_v11.jsonl")
