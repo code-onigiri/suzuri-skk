@@ -564,21 +564,23 @@ def main(
 ):
     if upload_dir:
         src = Path(upload_dir)
-        files = []
+        uploads: list[tuple[Path, str]] = []
         for s in ALL_SHARDS:
-            files.append(src / f"{s}.sztr")
+            p = src / f"{s}.sztr"
+            uploads.append((p, f"shards/{p.name}"))
         for s in TEACHER_SHARDS:
-            files.append(src / f"{s}.teacher.jsonl")
+            p = src / f"{s}.teacher.jsonl"
+            uploads.append((p, f"shards/{p.name}"))
         for extra in ("parity.sztr", "parity.scores"):
             p = src / extra
             if p.exists():
-                files.append(p)
+                uploads.append((p, f"shards/{p.name}"))
         if base_model:
-            files.append(Path(base_model))
-        print(f"Uploading {len(files)} files to Modal volume {VOLUME_NAME}:/shards/ ...")
+            uploads.append((Path(base_model), "shards/skk_reranker_v11.szsk"))
+        print(f"Uploading {len(uploads)} files to Modal volume {VOLUME_NAME}:/shards/ ...")
         with vol.batch_upload(force=True) as batch:
-            for f in files:
-                batch.put_file(str(f), f"shards/{f.name}")
+            for local_p, remote_p in uploads:
+                batch.put_file(str(local_p), remote_p)
         print("Upload complete.")
 
     if not skip_teacher:
